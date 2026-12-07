@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Provider, Snapshot, Thread } from '../types'
 import type { BoardProps, Lane } from './board'
-import { shareRows, stateWords } from './pulse'
+import { fitRows, stateWords } from './pulse'
 
 const PANE = 'oc'
 const DAEMON = 'http://127.0.0.1:4777'
@@ -37,8 +37,8 @@ const LINE = { success: '#2fbf71', warning: '#e0a526', error: '#ef5350', inactiv
 const WORKING = new Set(['stream', 'think', 'tool'])
 const MINI_CELLS = 7
 // The app drops a drawing past 100,000 characters, and one is sent every frame, so its cost must not grow with the units:
-// at most ROWS_MAX of them get a monitor, sharing MONITOR_BUDGET cells of trace, and the rest are one dot each.
-const ROWS_MAX = 20
+// at most ROWS_MAX of them get a monitor (fewer when the pane is short), sharing MONITOR_BUDGET cells of trace, and the rest are one dot each.
+const ROWS_MAX = 26
 const MONITOR_MAX = 24
 const MONITOR_BUDGET = 200
 // dots drawn per colour before they are only counted
@@ -172,19 +172,27 @@ function rowsOf(threads: Thread[], count: number): { drawn: Thread[]; rest: Thre
   return { drawn: threads.filter(t => picked.has(t)), rest: threads.filter(t => !picked.has(t)) }
 }
 
-/** the units without a row, as a count of each colour */
-function dots(threads: Thread[]): Lane['more'] {
+/** the units without a row, as a count of each colour; no more than `room` dots, so their line does not wrap */
+function dots(threads: Thread[], room: number): Lane['more'] {
   const by = new Map<string, number>()
   for (const t of threads) by.set(colorOf(t), (by.get(colorOf(t)) ?? 0) + 1)
+  const most = Math.max(1, Math.min(DOTS_MAX, Math.floor(room / Math.max(1, by.size))))
 
-  return [...by].map(([theme, count]) => ({ theme, count, drawn: Math.min(DOTS_MAX, count) }))
+  return [...by].map(([theme, count]) => ({ theme, count, drawn: Math.min(most, count) }))
+}
+
+/** The daemon looks at an out provider again long before its quota resets: that look is not when it comes back. */
+function outFor({ resetAt, retryAt }: Provider): string {
+  if (resetAt && resetAt > Date.now() && (!retryAt || resetAt >= retryAt - 60_000)) return ` until ${clock(resetAt)}`
+
+  return retryAt ? `, next check ${clock(retryAt)}` : ''
 }
 
 /** the few words beside a provider's name, for when its threads do not say it all */
 function headline(provider: Provider | undefined, count: number): { text: string; color: string } {
   // threads of a provider the daemon does not manage have no provider row
   if (!provider) return { text: `${count}`, color: 'inactive' }
-  if (provider.state === 'out') return { text: `out${provider.retryAt ? ` until ${clock(provider.retryAt)}` : ''}`, color: 'error' }
+  if (provider.state === 'out') return { text: `out${outFor(provider)}`, color: 'error' }
   if (provider.state === 'missing') return { text: 'not installed', color: 'inactive' }
   if (provider.state === 'off') return { text: 'off', color: 'inactive' }
   const usage = provider.usedPct === undefined ? '' : ` · ${Math.round(provider.usedPct)}% used`
@@ -268,8 +276,12 @@ export const register: Register = on => {
     const valueColumns = laneWidth >= 34 ? VALUE_COLUMNS : 0
     const wordColumns = laneWidth >= 52 ? WORD_COLUMNS : 0
     const taken = NAME_COLUMNS + 1 + (valueColumns ? valueColumns + 1 : 0) + (wordColumns ? wordColumns + 1 : 0)
-    const shown = shareRows(busy.map(g => g.threads.length), ROWS_MAX)
-    const widest = Math.min(MONITOR_MAX, Math.floor(MONITOR_BUDGET / Math.max(1, Math.min(ROWS_MAX, view.threads.length))))
+    // as many rows as the pane's height takes, the longest lanes collapsing first
+    const height = Number(e.props.scroll?.bodyRows ?? 40)
+    const joined = rest.length === 0 ? 0 : Math.ceil(rest.reduce((n, g) => n + g.title.length + g.head.text.length + 3, 0) / room)
+    const fit = fitRows(busy.map(g => g.threads.length), perRow, height, rest.length, joined, ROWS_MAX)
+    const { shown } = fit
+    const widest = Math.min(MONITOR_MAX, Math.floor(MONITOR_BUDGET / Math.max(1, shown.reduce((a, b) => a + b, 0))))
     const cells = isMini ? MINI_CELLS : Math.max(6, Math.min(widest, laneWidth - taken))
 
     if (isLive) {
@@ -279,7 +291,7 @@ export const register: Register = on => {
         headColor: g.head.color,
         total: g.threads.reduce((n, t) => n + t.tokS, 0),
         silent: g.threads.filter(t => t.phase === 'silent').length,
-        more: dots(rowsOf(g.threads, shown[i]!).rest),
+        more: dots(rowsOf(g.threads, shown[i]!).rest, (fit.isFlat ? room : laneWidth) - (fit.isFlat ? 40 : 12)),
         rows: rowsOf(g.threads, shown[i]!).drawn.map(t => {
           const state = stateWords(t.phaseLabel)
           const isAlive = WORKING.has(t.phase)
@@ -300,6 +312,8 @@ export const register: Register = on => {
         lanes,
         rest: rest.map(g => ({ title: g.title, head: g.head.text, headColor: g.head.color })),
         isMini,
+        gap: fit.gap,
+        isFlat: fit.isFlat,
         frameMs: FRAME_MS * 2 ** floods,
         cells,
         laneWidth,
@@ -313,17 +327,23 @@ export const register: Register = on => {
     }
 
     // everywhere else, and while a dropped drawing waits for its retry, plain text
+    const idle = rest.map(g => (
+      <Text>
+        <Text bold>{g.title}</Text> <Text color={g.head.color}>{g.head.text}</Text>
+      </Text>
+    ))
+
     return (
-      <Box flexDirection="column" gap={1}>
-        <Box flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1}>
-          {busy.map(g => (
-            <Box key={g.title} flexDirection="column" width={laneWidth} flexShrink={0}>
+      <Box flexDirection="column" gap={fit.gap}>
+        <Box flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={fit.gap}>
+          {busy.map((g, i) => (
+            <Box key={g.title} flexDirection="column" width={fit.isFlat ? room : laneWidth} flexShrink={0}>
               <Text>
                 <Text bold>{g.title}</Text> <Text color={g.head.color}>{g.head.text}</Text>
                 <Text color="success"> · {g.threads.reduce((n, t) => n + t.tokS, 0)} t/s</Text>
                 {g.threads.some(t => t.phase === 'silent') && <Text color="error"> · {g.threads.filter(t => t.phase === 'silent').length} silent</Text>}
               </Text>
-              {g.threads.map(t => (
+              {rowsOf(g.threads, shown[i]!).drawn.map(t => (
                 <Box key={t.name} flexDirection="row" columnGap={1}>
                   <Box width={NAME_COLUMNS} flexShrink={0}>
                     <Text wrap="truncate-end">
@@ -336,14 +356,11 @@ export const register: Register = on => {
                   </Box>
                 </Box>
               ))}
+              {g.threads.length > shown[i]! && <Text dimColor>+{g.threads.length - shown[i]!} more</Text>}
             </Box>
           ))}
         </Box>
-        {rest.map(g => (
-          <Text>
-            <Text bold>{g.title}</Text> <Text color={g.head.color}>{g.head.text}</Text>
-          </Text>
-        ))}
+        {fit.gap ? idle : rest.length > 0 && <Box flexDirection="row" flexWrap="wrap" columnGap={3}>{idle}</Box>}
       </Box>
     )
   })

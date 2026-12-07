@@ -216,7 +216,7 @@ object ChecklistUpdater {
     suspend fun pass(asked: Boolean): TickReport = passLock.withLock {
         val lines = ArrayList<String>()
         val busy = WorkerRunner.live().filter { it.running }.map { it.name } + CliWorkers.workers.values.map { it.name }
-        if (asked) lines.add("running ${busy.size}/${Config.MAXRUN}: ${busy.joinToString(" ")}")
+        if (asked) lines.add("running ${busy.size}/${swarm.providers.opencode.OpenCodeProviders.default.cap}: ${busy.joinToString(" ")}")
         val open = Checklist.openIn(Checklist.text())
         val ticked = ArrayList<String>(); val failed = ArrayList<String>(); val review = ArrayList<String>(); var grow = false
         val reports = (Config.PROG.listFiles { f -> f.name.startsWith("oc_U-E") && f.name.endsWith(".md") } ?: emptyArray()).sortedBy { it.lastModified() }
@@ -245,7 +245,7 @@ object ChecklistUpdater {
         if (asked || ticked.isNotEmpty()) mirrorSync()?.let { lines.add(it) }
         if (asked) buildLine()?.let { lines.add(it) }
         lines.addAll(cleanGhosts())
-        if (asked && busy.size < Config.MAXRUN) {
+        if (asked && busy.size < swarm.providers.opencode.OpenCodeProviders.default.cap) {
             WorkerRunner.resetCounters(); WorkerRunner.reconcile(); Scheduler.pump()
             lines.add("kicked daemon (only ${busy.size} running)")
         }

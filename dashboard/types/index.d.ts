@@ -5,6 +5,7 @@ export type Provider = {
   state: string
   usedPct?: number
   retryAt?: number
+  resetAt?: number
   note?: string
 }
 

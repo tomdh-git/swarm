@@ -3,6 +3,7 @@ package swarm.workers
 import swarm.core.Bus
 import swarm.core.BusEvent
 import swarm.core.Config
+import swarm.providers.opencode.KiloKeyPool
 import swarm.core.Log
 import swarm.core.ProjectFiles
 import swarm.core.long
@@ -347,6 +348,8 @@ object WorkerRunner {
             return
         }
         val who = u?.name ?: (e.sessionId ?: "global")
+        // every model step is one request against the active Kilo key, whoever's session it is
+        if (e.type == "session.step.started" && (e.data.sub("model")?.str("providerID") ?: u?.let { OpenCodeProviders.of(it.name).model.providerID } ?: Config.KILO_PROVIDER) == Config.KILO_PROVIDER) KiloKeyPool.request(fromUnit = u != null)
         when (e) {
             is OcEvent.StepStarted -> if (u != null) { u.compacting = false; u.inputAt = 0; u.stepAt = now(); u.firstTokAt = 0; u.reasonOpen = false; u.toolOpen = ""; u.running = true; u.lastAct = now(); u.doing = "waiting for the model" }
             is OcEvent.ExecutionSucceeded -> if (u != null) { u.running = false; u.consFail = 0; u.intAuto = 0; u.stallKicks = 0; scope.launch { handle(u, "succeeded") }; sweep("slot free") }

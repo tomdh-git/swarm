@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bpmOf, createMonitor, marks, PER_CELL, shareRows, stateWords, tick, TICK_MS } from '../hooks/pulse'
+import { bpmOf, createMonitor, fitRows, marks, PER_CELL, shareRows, stateWords, tick, TICK_MS } from '../hooks/pulse'
 
 const PANE = {
   plugin: 'oc-dashboard',
@@ -230,8 +230,31 @@ test('rows are shared out in turn, and units without one are still counted', asy
 
   await $.command.run(OPEN)
   const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 190 }, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /\+60 more/, in: 'board' } as any)).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\+58 more/, in: 'board' } as any)).toBeDefined()
   // the silent units are among those with a row
   expect(await ui.find({ type: 'Text', text: /X4\.1005/, in: 'board' } as any)).toBeDefined()
   await ui.unmount()
 })
+
+test('a short pane gives up rows, longest lanes first, until it fits', async () => {
+  expect(fitRows([20, 1], 1, 40, 3, 1, 30)).toEqual({ shown: [20, 1], gap: 1, isFlat: false })
+  // 12 rows: two titles, a line of dots, the idle line and 8 units
+  expect(fitRows([20, 1], 1, 12, 3, 1, 30)).toEqual({ shown: [7, 1], gap: 0, isFlat: false })
+  // side by side only the tallest lane counts
+  expect(fitRows([20, 20], 2, 12, 0, 0, 30).shown).toEqual([10, 10])
+  expect(fitRows([20, 9, 4], 1, 3, 2, 1, 30)).toEqual({ shown: [0, 0, 0], gap: 0, isFlat: true })
+})
+
+for (const bodyRows of [8, 2]) {
+  test(`a pane ${bodyRows} rows high still counts every unit`, async ($, on) => {
+    on('command.register', () => ({ value: { command: 'oc' } }))
+    on('ui.open', () => ({ value: { isPlaced: true } }))
+    on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: MANY(30) } }))
+
+    await $.command.run(OPEN)
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 190, scroll: { offset: 0, bodyRows } }, surface: 'desktop' })
+    // 10 units a lane: 8 rows hold the title, 6 of them and the dots; 2 rows hold only the title and the dots
+    expect(await ui.find({ type: 'Text', text: bodyRows === 8 ? /\+4 more/ : /\+10 more/, in: 'board' } as any)).toBeDefined()
+    await ui.unmount()
+  })
+}

@@ -17,7 +17,15 @@ object Codex : CliProvider("codex", "ChatGPT", "ChatGPT (Codex)") {
 
     /** the codex-multi-auth pool: only switch when some enabled account still has room */
     override fun rotateAccount(spec: CliSpec, state: CliState, who: String): Boolean {
-        if (room() != true) return false
+        val accounts = accounts() ?: return false
+        val now = System.currentTimeMillis()
+        // a window whose reset time has passed counts as empty even if the tool still reports the old figure
+        state.nextReset = null
+        if (accounts.none { a -> readyAt(a.filter { it.resetAt <= 0 || it.resetAt > now }) == 0L }) {
+            state.nextReset = soonestReset(accounts, now)
+            state.nextReset?.let { state.resetAt = it }
+            return false
+        }
         val r = exec(spec.rotate, 120_000)
         Log.note("ROTATE", who, "codex: exit ${r.code} ${masked(r.out + r.err).replace('\n', ' ').trim().takeLast(160)}")
         return r.code == 0
@@ -47,14 +55,21 @@ object Codex : CliProvider("codex", "ChatGPT", "ChatGPT (Codex)") {
             }
         }
     }
-    /** true when some enabled account of the codex-multi-auth pool has room (refreshed live), false when all are used up, null when the tool does not answer */
-    private fun room(): Boolean? {
+    /** with several stored accounts, one account's reset time says nothing about the others: look at all of them again this often */
+    override fun recheckMs(spec: CliSpec): Long? = if (spec.rotate.isEmpty()) null else 30 * 60_000L
+
+    /** the usage windows of every enabled account of the codex-multi-auth pool (refreshed live), null when the tool does not answer */
+    private fun accounts(): List<List<Window>>? {
         val cmd = File(System.getenv("APPDATA") ?: "", "npm/codex-multi-auth.cmd").path
         val r = exec(listOf("cmd", "/c", cmd, "limits", "--json", "--refresh"), 90_000)
         val json = r.out.substring(r.out.indexOf('{').takeIf { it >= 0 } ?: return null)
-        val used = runCatching { JSON.parseToJsonElement(json).jsonObject.arr("accounts")?.map { it.jsonObject }?.filter { (it["enabled"] as? JsonPrimitive)?.booleanOrNull != false }
-            ?.mapNotNull { it.sub("quota")?.sub("primary")?.let { p -> (p["usedPercent"] as? JsonPrimitive)?.doubleOrNull } } }.getOrNull() ?: return null
-        return if (used.isEmpty()) null else used.min() < 97.0
+        val found = runCatching { JSON.parseToJsonElement(json).jsonObject.arr("accounts")?.map { it.jsonObject }?.filter { (it["enabled"] as? JsonPrimitive)?.booleanOrNull != false }
+            ?.mapNotNull { a ->
+                val quota = a.sub("quota") ?: return@mapNotNull null
+                listOf("primary", "secondary").mapNotNull { quota.sub(it) }
+                    .mapNotNull { w -> (w["usedPercent"] as? JsonPrimitive)?.doubleOrNull?.let { Window(it, w.long("resetAtMs") ?: 0L) } }.takeIf { it.isNotEmpty() }
+            } }.getOrNull()
+        return found?.takeIf { it.isNotEmpty() }
     }
     /** the plan's usage window, from the session file codex itself writes */
     override fun usage(w: CliWorker): Pair<Double, Long>? {

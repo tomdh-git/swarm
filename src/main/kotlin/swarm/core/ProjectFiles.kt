@@ -5,7 +5,7 @@ import java.io.File
 
 // ---- repo files shared with the python tools
 object ProjectFiles {
-    private val NEXT = Regex("## NEXT\\s*\\n([\\s\\S]{0,400})")
+    private val NEXT = Regex("## NEXT\\b([\\s\\S]{0,400})")          // DONE may sit on the heading line or below it
     private val DONE = Regex("^\\s*[-:*]?\\s*(DONE\\b|unit complete|all (steps )?(complete|done))", RegexOption.IGNORE_CASE)
     fun isDone(f: File): Boolean = try { NEXT.find(f.readText())?.groupValues?.get(1)?.let { DONE.containsMatchIn(it) } ?: false } catch (_: Exception) { false }
     fun mtime(f: File): Long = f.lastModified()

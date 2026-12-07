@@ -42,7 +42,27 @@ class CliSpec(val enabled: Boolean, val start: Int, val max: Int, val effort: St
     /** the command that switches the tool to another stored account when this one's quota is gone (Antigravity: `agy-auth switch {n}`); empty = no rotation */
     val rotate: List<String>)
 
+/** one usage window of an account: how full it is, and when it empties again (epoch ms, 0 = not told) */
+data class Window(val usedPct: Double, val resetAt: Long)
+
+const val FULL_PCT = 97.0
+
+/** one account: 0 when no window is full; otherwise the time its LAST full window empties, or null when that is not told */
+fun readyAt(windows: List<Window>): Long? {
+    val full = windows.filter { it.usedPct >= FULL_PCT }
+    if (full.isEmpty()) return 0
+    return if (full.any { it.resetAt <= 0 }) null else full.maxOf { it.resetAt }
+}
+
+/** several accounts, none with room: the first time one of them can work again, or null when none says */
+fun soonestReset(accounts: List<List<Window>>, now: Long): Long? = accounts.mapNotNull { readyAt(it) }.filter { it > now }.minOrNull()
+
+/** when to try an out provider again: at its planned time, or right after a reset that comes sooner */
+fun nextTry(now: Long, planned: Long, reset: Long?): Long = if (reset != null && reset > now) minOf(planned, reset + 5_000) else planned
+
 class CliState {
+    /** set by a rotation that found no account with room: the first reset among them */
+    @Volatile var nextReset: Long? = null
     @Volatile var target = 0; @Volatile var outUntil = 0L; @Volatile var outWhy = ""; @Volatile var done = 0; @Volatile var failed = 0
     @Volatile var wins = 0; @Volatile var limitStreak = 0; @Volatile var failStreak = 0; @Volatile var usedPct: Double? = null; @Volatile var resetAt: Long? = null
     @Volatile var tokens = 0L; @Volatile var model: String? = null

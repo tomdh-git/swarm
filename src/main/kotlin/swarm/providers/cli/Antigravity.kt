@@ -34,7 +34,14 @@ object Antigravity : CliProvider("agy", "Antigravity", "Antigravity (Gemini)") {
     /** agy-auth's own "healthiest account" pick cannot see the quota of most stored accounts (lookups are refused), so it kept landing on used-up ones:
      *  switch to each stored account by id ("{n}" in the command) and ask agy itself (/usage) whether it has room. An unreadable account (not verified) is skipped. */
     override fun rotateAccount(spec: CliSpec, state: CliState, who: String): Boolean {
-        fun room(): Boolean = quota()?.let { (pct, reset) -> state.usedPct = pct; state.resetAt = reset; pct < 97.0 } ?: false
+        val seen = mutableListOf<List<Window>>()                 // every account looked at, for the first reset among them
+        fun room(): Boolean {
+            val windows = windows() ?: return false
+            seen += windows
+            tightest(windows).let { state.usedPct = it.usedPct; state.resetAt = it.resetAt }
+            return readyAt(windows) == 0L
+        }
+        state.nextReset = null
         if (room()) return true
         // by id, not by position: agy-auth reorders its list on every switch
         val listed = exec(spec.rotate.takeWhile { it != "switch" } + listOf("list", "--json"), 120_000).out
@@ -44,7 +51,9 @@ object Antigravity : CliProvider("agy", "Antigravity", "Antigravity (Gemini)") {
             if (r.code != 0) { Log.note("ROTATE", who, "agy $id: switch failed, exit ${r.code}"); continue }
             if (room()) { Log.say("ROTATE agy: $id has room (${state.usedPct?.toInt()}% used), $who goes on"); return true }
         }
-        Log.note("ROTATE", who, "agy: none of ${ids.size} stored accounts has room")
+        state.nextReset = soonestReset(seen, System.currentTimeMillis())
+        state.nextReset?.let { state.resetAt = it }              // show the first reset of any account, not the one looked at last
+        Log.note("ROTATE", who, "agy: none of ${ids.size} stored accounts has room, ${seen.size} readings" + (state.nextReset?.let { ", first reset ${java.time.Instant.ofEpochMilli(it)}" } ?: ""))
         return false
     }
     @Volatile private var slugs: List<String> = emptyList(); @Volatile private var listedAt = 0L
@@ -67,18 +76,22 @@ object Antigravity : CliProvider("agy", "Antigravity", "Antigravity (Gemini)") {
         }
         return null
     }
-    override fun usage(w: CliWorker): Pair<Double, Long>? = quota()
+    override fun usage(w: CliWorker): Pair<Double, Long>? = windows()?.let { tightest(it) }?.let { it.usedPct to it.resetAt }
 
-    /** the weekly quota as (percent used, reset time in ms): `agy -p /usage` is answered by the CLI itself, with no model request. One log file is overwritten each time, instead of a new one per call. */
-    fun quota(): Pair<Double, Long>? {
+    /** the fullest window; of several full ones, the one that empties last */
+    private fun tightest(windows: List<Window>) = windows.sortedWith(compareByDescending<Window> { it.usedPct }.thenByDescending { it.resetAt }).first()
+
+    /** the current account's quota windows: `agy -p /usage` is answered by the CLI itself, with no model request. One log file is overwritten each time, instead of a new one per call. */
+    private fun windows(): List<Window>? {
         val bin = binary() ?: return null
         val log = File(System.getProperty("java.io.tmpdir"), "agy-usage-daemon.log").path
         val r = exec(listOf(bin.path, "--log-file", log, "-p", "/usage", "--output-format", "json"), 45_000)
         val json = r.out.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("{") } ?: return null
         val buckets = runCatching { JSON.parseToJsonElement(json).jsonObject.sub("command")?.sub("data")?.arr("groups")?.flatMap { g -> g.jsonObject.arr("buckets") ?: JsonArray(emptyList()) } }.getOrNull() ?: return null
-        val tightest = buckets.mapNotNull { b -> (b.jsonObject["remaining_fraction"] as? JsonPrimitive)?.doubleOrNull?.let { it to b.jsonObject.str("reset_time") } }.minByOrNull { it.first } ?: return null
-        val reset = tightest.second?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
-        return (1.0 - tightest.first) * 100.0 to reset
+        return buckets.mapNotNull { b ->
+            val left = (b.jsonObject["remaining_fraction"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+            Window((1.0 - left) * 100.0, b.jsonObject.str("reset_time")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L)
+        }.takeIf { it.isNotEmpty() }
     }
 
     override fun command(bin: File, w: CliWorker, s: CliSpec, message: String): Pair<List<String>, String> {

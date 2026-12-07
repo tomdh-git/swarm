@@ -20,6 +20,8 @@ interface LimitPolicy {
     val paused: Boolean
     /** every key or the quota is gone: the provider is closed and its units move to the default provider */
     val usedUp: Boolean get() = false
+    /** when a used-up provider can work again (epoch ms), if its errors said so */
+    val resetAt: Long? get() = null
     /** sessions allowed at the moment, out of the provider's configured maximum */
     fun cap(max: Int): Int = if (usedUp) 0 else max
     /** a unit on this provider hit a quota or rate error (or the operator asked to rotate: `force`) */

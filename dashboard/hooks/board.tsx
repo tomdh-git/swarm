@@ -11,6 +11,10 @@ export type BoardProps = {
   lanes: Lane[]
   rest: { title: string; head: string; headColor: string }[]
   isMini: boolean
+  /** rows between blocks: none when the pane is short, and then the idle providers share a line */
+  gap: number
+  /** the pane has room for one line per lane */
+  isFlat: boolean
   frameMs: number
   cells: number
   laneWidth: number
@@ -165,16 +169,42 @@ const Board: ClientModule<BoardProps, State> = (props, surface) => {
     )
   }
 
+  const summary = (lane: Lane) => (
+    <Text>
+      <Text bold>{lane.title}</Text> <Text color={lane.headColor}>{lane.head}</Text>
+      <Text color="success"> · {lane.total} t/s</Text>
+      {lane.silent > 0 && <Text color="error"> · {lane.silent} silent</Text>}
+    </Text>
+  )
+  const idle = props.rest.map(g => title(g.title, g.head, g.headColor))
+  const below = props.gap ? (
+    idle
+  ) : (
+    <Box flexDirection="row" flexWrap="wrap" columnGap={3}>
+      {idle}
+    </Box>
+  )
+
+  if (props.isFlat) {
+    return (
+      <Box flexDirection="column">
+        {props.lanes.map(lane => (
+          <Box flexDirection="row" columnGap={1}>
+            {summary(lane)}
+            {others(lane)}
+          </Box>
+        ))}
+        {below}
+      </Box>
+    )
+  }
+
   return (
-    <Box flexDirection="column" gap={1}>
-      <Box flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1}>
+    <Box flexDirection="column" gap={props.gap}>
+      <Box flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={props.gap}>
         {props.lanes.map(lane => (
           <Box flexDirection="column" width={props.laneWidth} flexShrink={0}>
-            <Text>
-              <Text bold>{lane.title}</Text> <Text color={lane.headColor}>{lane.head}</Text>
-              <Text color="success"> · {lane.total} t/s</Text>
-              {lane.silent > 0 && <Text color="error"> · {lane.silent} silent</Text>}
-            </Text>
+            {summary(lane)}
             {lane.rows.map(row => (
               <Box flexDirection="row" columnGap={1} alignItems="center">
                 <Box width={props.nameColumns} flexShrink={0}>
@@ -198,7 +228,7 @@ const Board: ClientModule<BoardProps, State> = (props, surface) => {
           </Box>
         ))}
       </Box>
-      {props.rest.map(g => title(g.title, g.head, g.headColor))}
+      {below}
     </Box>
   )
 }

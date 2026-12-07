@@ -76,14 +76,16 @@ object Scheduler {
             .onFailure { Log.log(name, "remodel failed", it.toString().take(100)) }
     }
 
-    /** keep TOPUP pre-created units queued */
+    /** keep enough pre-created units queued: TOPUP, or one for every empty slot and two more when that is larger */
     suspend fun refill() {
         if (Config.SHADOW || !ready) return
         if (!refillLock.tryLock()) { refillAgain = true; return }
         try {
             val open = ProjectFiles.openItems()
             val pending = Store.queue().filter { it.name in open }.map { it.name }.toMutableSet()
-            val need = Config.TOPUP - pending.size; if (need <= 0) return
+            val running = WorkerRunner.live()
+            val empty = OpenCodeProviders.all.sumOf { p -> (p.cap - running.count { OpenCodeProviders.of(it.name) === p }).coerceAtLeast(0) }
+            val need = maxOf(Config.TOPUP, empty + 2) - pending.size; if (need <= 0) return
             val live = mutableSetOf<String>()
             try { for (x in OpenCode.sessions()) if (!x.archived && (x.outcome == "running" || x.generating || (x.outcome == null && System.currentTimeMillis() - x.updated < 600_000))) live.add(x.title) }
             catch (e: Exception) { Log.log("session list failed, not refilling", e.toString().take(100)); return }
@@ -97,7 +99,7 @@ object Scheduler {
                 if (name in CliWorkers.names()) continue
                 val promptFile = buildPrompt(id) ?: continue
                 val sid = OpenCode.create(name, OpenCodeProviders.modelFor(name)); Store.journal("ARM", name, OpenCodeProviders.arm(name) + " " + OpenCodeProviders.modelFor(name).id + "/" + OpenCodeProviders.modelFor(name).variant)
-                if (Store.enqueue(sid, name, File(Config.PROG, "oc_$name.md").path, promptFile.path)) { pending.add(name); made++; Log.say(java.time.Instant.now().toString(), "queued", name, sid); Bus.emit(BusEvent.QueueChanged) }
+                if (Store.enqueue(sid, name, File(Config.PROG, "oc_$name.md").path, promptFile.path)) { pending.add(name); made++; Log.say(java.time.Instant.now().toString(), "queued", name, sid); Bus.emit(BusEvent.QueueChanged); scope.launch { pump() } }   // start it now: a prompt takes seconds to build, a long refill must not hold the others back
                 else archiveLater(sid)   // the store refused a duplicate: never keep the orphan session
                 } finally { reserving.remove(name) }
             }

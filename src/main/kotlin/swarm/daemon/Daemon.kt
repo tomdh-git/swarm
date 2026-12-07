@@ -9,6 +9,7 @@ import swarm.core.str
 import swarm.opencode.OpenCode
 import swarm.providers.cli.CliWorkers
 import swarm.providers.opencode.KiloKeyPool
+import swarm.providers.opencode.OpenCodeProviders
 import swarm.review.ChecklistUpdater
 import swarm.workers.DelegatedTasks
 import swarm.workers.Scheduler
@@ -63,6 +64,7 @@ suspend fun daemon(): Unit = coroutineScope {
                 if (!Config.SHADOW && ++tick % 10 == 0) Scheduler.sweepTriage()
                 WorkerRunner.reconcile(); DelegatedTasks.reconcile()
                 if (KiloKeyPool.auditDue) KiloKeyPool.audit(if (Config.SHADOW) "periodic (shadow)" else "periodic")
+                OpenCodeProviders.default.let { kilo -> if (kilo.limits === KiloKeyPool) KiloKeyPool.retarget(WorkerRunner.live().count { OpenCodeProviders.of(it.name) === kilo }, kilo.max) }
                 Scheduler.refill(); Scheduler.pump(); CliWorkers.tick()
             } catch (e: Exception) { if (e is CancellationException) throw e; Log.log("tick error", e.toString().take(100)) }
         }

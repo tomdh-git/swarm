@@ -4,6 +4,10 @@ import swarm.review.Checklist
 import swarm.core.JSON
 import swarm.core.ProcResult
 import swarm.core.py
+import swarm.providers.cli.Window
+import swarm.providers.cli.nextTry
+import swarm.providers.cli.readyAt
+import swarm.providers.cli.soonestReset
 import swarm.providers.opencode.AdaptiveThreads
 import swarm.providers.opencode.KeyRotation
 import swarm.providers.opencode.OpenCodeProviders
@@ -69,6 +73,51 @@ private fun doing() {
     expect("the lifted source wins", ActivityLabels.file("cat sub_ab.cpp readme.md"), "sub_ab.cpp")
 }
 
+private fun resets() {
+    val roomy = listOf(Window(40.0, 900))
+    val short = listOf(Window(100.0, 500), Window(20.0, 9000))
+    val both = listOf(Window(99.0, 500), Window(100.0, 800))
+    expect("an account with room", readyAt(roomy), 0L)
+    expect("only full windows are waited for", readyAt(short), 500L)
+    expect("two full windows: the later one", readyAt(both), 800L)
+    expect("the first account to come back", soonestReset(listOf(both, short), 100), 500L)
+    expect("a passed or untold reset is not a time", soonestReset(listOf(short, listOf(Window(100.0, 0))), 600), null)
+    expect("a reset sooner than the planned check", nextTry(0, 1_800_000, 60_000), 65_000L)
+    expect("a later reset keeps the planned check", nextTry(0, 1_800_000, 9_000_000), 1_800_000L)
+    expect("no reset told", nextTry(0, 1_800_000, null), 1_800_000L)
+    expect("the wait an error asks for", KeyRotation.retryAfterMs("""quota {"error":{"type":"provider.free-limit","retryAfterMs":60255000}}"""), 60255000L)
+    expect("an error that asks for none", KeyRotation.retryAfterMs("""{"error":{"type":"provider.quota"}}"""), null)
+}
+
+private fun doneReports() {
+    fun done(text: String) = java.io.File.createTempFile("report", ".md").run { deleteOnExit(); writeText(text); swarm.core.ProjectFiles.isDone(this) }
+    expect("DONE under the NEXT heading", done("## NEXT\nDONE\n"), true)
+    expect("DONE on the NEXT heading line", done("## NEXT DONE - unit complete\n\n## FILES\n"), true)
+    expect("a next step that is not done", done("## NEXT\n- run the gate, then write DONE\n"), false)
+}
+
+private fun kiloKeys() {
+    val budget = swarm.providers.opencode.KiloBudget(perKey = 3)
+    repeat(3) { budget.record("a", 1000L + it) }
+    budget.record("b", 2000L)
+    expect("a used key has no room", budget.room("a", 3000L), 0)
+    expect("the key with the most room is tried first", budget.order(listOf("a", "b", "c"), 3000L), listOf("c", "b", "a"))
+    expect("an hour later it has room again", budget.room("a", 1002L + 3_600_000L), 3)
+    budget.limit("c", 3000L)
+    expect("a key that said it is limited rests", budget.room("c", 4000L), 0)
+
+    val target = swarm.providers.opencode.UnitTarget(start = 8)
+    var now = 10_000_000L
+    fun step(units: Int, perKeys: Int = 9) = target.update(now, units, perKeys, 290, 24).also { now += 180_000L }
+    expect("it grows two at a time", step(4), 10)
+    repeat(6) { step(10) }
+    expect("up to what the keys feed", target.current, 17)
+    expect("fewer keys, fewer units at once", step(17, 5), 9)
+    target.backoff(now)
+    expect("a limit the keys do not explain takes two off", target.current, 7)
+    expect("and nothing is added for a while", step(7), 7)
+}
+
 private fun providers() {
     fun config(json: String) = OpenCodeProviders.definitions(JSON.parseToJsonElement(json).jsonObject, 4).map(OpenCodeProviders::build)
     expect("built in", config("{}").map { it.id }, listOf("kilo", "zen"))
@@ -92,6 +141,9 @@ fun main() {
     gate()
     doing()
     providers()
+    resets()
+    doneReports()
+    kiloKeys()
     mcp()
     println("$passed passed, $failed failed")
     exitProcess(if (failed == 0) 0 else 1)

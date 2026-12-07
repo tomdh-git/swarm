@@ -59,6 +59,7 @@ object HttpApi {
             put("state", if (provider.max == 0) "off" else if (provider.limits.out(running)) "out" else "ok")
             put("running", running); put("target", provider.cap); put("max", provider.max); put("model", provider.model.id)
             provider.limits.note()?.let { put("note", it) }
+            provider.limits.resetAt?.let { put("resetAt", it) }
         })
         CliWorkers.providersJson().forEach { add(it) }
     }
@@ -154,7 +155,7 @@ object HttpApi {
             atomic(File(Config.DIR, "keeper-units.json"), buildJsonArray { WorkerRunner.live().forEach { u -> add(buildJsonObject { put("id", u.id); put("name", u.name); put("file", u.file.path.replace('\\', '/')) }) }
                 CliWorkers.workers.values.forEach { w -> add(buildJsonObject { put("id", "ext_${w.provider}_${w.name}"); put("name", w.name); put("file", w.file.path.replace('\\', '/')) }) } }.toString())
             atomic(File(Config.DIR, "keeper-queue.json"), buildJsonArray { Store.queue().forEach { r -> add(buildJsonObject { put("id", r.id); put("name", r.name); put("file", r.file); put("promptFile", r.promptFile) }) } }.toString())
-            File(Config.DIR, "watchdog-status.json").writeText(buildJsonObject { put("at", java.time.Instant.now().toString()); put("running", WorkerRunner.live().size); put("target", Config.MAXRUN); put("cores", WorkerRunner.live().size); put("quota", 0); put("zeroTps", 0); put("by", "ocd") }.toString())
+            File(Config.DIR, "watchdog-status.json").writeText(buildJsonObject { put("at", java.time.Instant.now().toString()); put("running", WorkerRunner.live().size); put("target", swarm.providers.opencode.OpenCodeProviders.default.cap); put("cores", WorkerRunner.live().size); put("quota", 0); put("zeroTps", 0); put("by", "ocd") }.toString())
         } catch (e: Exception) { Log.log("mirror write failed", e.toString().take(80)) }
     }
 

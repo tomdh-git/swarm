@@ -25,7 +25,7 @@ object Config {
     /** full tick pass over every finished report, this often (0 = off) */
     val TICK_EVERY_MS: Long = envLong("TICK_EVERY_S", 600) * 1000
     /** gate runs (MSVC compiles) at once */
-    val GATE_PAR: Int = envLong("GATE_PAR", 2).toInt().coerceAtLeast(1)
+    val GATE_PAR: Int = envLong("GATE_PAR", 4).toInt().coerceAtLeast(1)
     val GATE_TIMEOUT_MS: Long = envLong("GATE_TIMEOUT_S", 1200) * 1000
     const val KILO_PROVIDER = "kilo"
     val HOME: File = File(System.getProperty("user.home"))

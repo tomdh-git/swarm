@@ -109,6 +109,34 @@ export function shareRows(counts: number[], max: number): number[] {
   return shown
 }
 
+/** `gap` rows between blocks; `isFlat` when each lane has room for one line only */
+export type Fit = { shown: number[]; gap: number; isFlat: boolean }
+
+/**
+ * The rows each lane may draw so that the pane fits `height` rows: lanes sit `perRow` side by side, each a title, its rows and,
+ * when some are left out, a line of dots; `idle` providers without threads take a line each. When that is too tall the gaps go,
+ * the idle ones share `idleJoined` lines, and the longest lanes give up rows first.
+ */
+export function fitRows(counts: number[], perRow: number, height: number, idle: number, idleJoined: number, max: number): Fit {
+  const heightOf = (shown: number[], gap: number, below: number) => {
+    let total = 0
+    let bands = 0
+    for (let i = 0; i < counts.length; i += perRow, bands++) {
+      total += Math.max(...shown.slice(i, i + perRow).map((n, j) => 1 + n + (counts[i + j]! > n ? 1 : 0)))
+    }
+
+    return total + gap * Math.max(0, bands - 1) + (below ? gap + below : 0)
+  }
+  const full = shareRows(counts, max)
+  if (heightOf(full, 1, idle) <= height) return { shown: full, gap: 1, isFlat: false }
+  for (let rows = full.reduce((a, b) => a + b, 0); rows >= 0; rows--) {
+    const shown = shareRows(counts, rows)
+    if (heightOf(shown, 0, idleJoined) <= height) return { shown, gap: 0, isFlat: false }
+  }
+
+  return { shown: counts.map(() => 0), gap: 0, isFlat: true }
+}
+
 /** a state label without the parts that count up, so it stays the same text while the state does */
 export function stateWords(label: string): { words: string; time: string } {
   const time = /(\d+(?:s|m|h))\b/.exec(label)?.[1] ?? ''

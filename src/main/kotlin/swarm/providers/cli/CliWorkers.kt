@@ -119,7 +119,7 @@ object CliWorkers {
                 if (!spec.enabled || cli.binary() == null) continue
                 if (s.outUntil > now) continue
                 val recheck = cli.recheckMs(spec)
-                if (recheck != null && s.outWhy.isNotEmpty() && !rotateAccount(cli, spec, "probe")) { s.outUntil = now + recheck; save(); continue }
+                if (recheck != null && s.outWhy.isNotEmpty() && !rotateAccount(cli, spec, "probe")) { s.outUntil = nextTry(now, now + recheck, s.nextReset); save(); continue }
                 if (s.outWhy.isNotEmpty()) { s.outWhy = ""; s.target = 1; s.limitStreak = 0; s.failStreak = 0; event("${cli.title}: probing again with one worker") }
                 if (s.target <= 0) s.target = spec.start
                 if (s.limitStreak == 0 && s.failStreak < 3) s.target = maxOf(s.target, spec.start)      // `start` is the count a healthy provider runs; limits and failures go below it
@@ -286,7 +286,7 @@ object CliWorkers {
         s.outUntil = until?.takeIf { it > System.currentTimeMillis() } ?: (System.currentTimeMillis() + if (auth) 24 * 3_600_000L else 5 * 3_600_000L)
         // one account's reset time says nothing about the others
         val recheck = specs[cli.id]?.let { cli.recheckMs(it) }
-        if (recheck != null && !why.startsWith("tool calls are denied")) s.outUntil = minOf(s.outUntil, System.currentTimeMillis() + recheck)
+        if (recheck != null && !why.startsWith("tool calls are denied")) System.currentTimeMillis().let { now -> s.outUntil = nextTry(now, minOf(s.outUntil, now + recheck), s.nextReset) }
         s.outWhy = why; s.target = 0
         event("${cli.title} OUT: $why. Next try ${java.time.Instant.ofEpochMilli(s.outUntil).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().withNano(0)}")
         save()
@@ -324,10 +324,12 @@ object CliWorkers {
         val spec = specs[c.id]; val s = states.getValue(c.id)
         buildJsonObject {
             put("id", c.id); put("label", c.label); put("title", c.title)
-            put("state", when { spec?.enabled != true -> "off"; c.binary() == null -> "missing"; s.outUntil > now -> "out"; else -> "ok" })
+            // outWhy stays set until a check finds room, so a provider being checked (its time has come) still reads as out
+            put("state", when { spec?.enabled != true -> "off"; c.binary() == null -> "missing"; s.outUntil > now || s.outWhy.isNotEmpty() -> "out"; else -> "ok" })
             put("running", workers.values.count { it.provider == c.id }); put("target", s.target); put("max", spec?.max ?: 0); put("done", s.done); put("failed", s.failed); put("tokens", s.tokens)
             s.model?.let { put("model", it) }; s.usedPct?.let { put("usedPct", it) }; s.resetAt?.let { put("resetAt", it) }
-            if (s.outUntil > now) { put("retryAt", s.outUntil); put("note", s.outWhy) }
+            if (s.outUntil > now) put("retryAt", s.outUntil)
+            if (s.outWhy.isNotEmpty()) put("note", s.outWhy)
         }
     } }
 }
