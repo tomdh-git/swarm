@@ -1,5 +1,7 @@
 # swarm
 
+![The Workers pane: a live heart monitor for every agent, grouped by provider](docs/dashboard.gif)
+
 Run a team of free cloud coding agents from Claude Code.
 
 You give Claude a checklist. swarm keeps several agents working through it, one item each, restarts the ones that stall, switches keys when one runs out, and ticks an item only when its check passes. A pane in the Claude desktop app shows what every agent is doing.
