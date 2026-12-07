@@ -114,6 +114,12 @@ object HttpApi {
                         else x.json(buildJsonObject { put("ok", true); put("at", r.at); put("ticked", JsonArray(r.ticked.map { JsonPrimitive(it) })); put("failed", JsonArray(r.failed.map { JsonPrimitive(it) })); put("review", JsonArray(r.review.map { JsonPrimitive(it) })); put("report", r.text) })
                     }
                 }
+                post && path == "/reopen" -> {                                  // {"item": "X1.abc", "why": "..."}: a ticked item that does not work
+                    val b = runCatching { JSON.parseToJsonElement(x.requestBody.readBytes().toString(Charsets.UTF_8)).jsonObject }.getOrNull()
+                    val item = b?.str("item"); val why = b?.str("why")
+                    if (item == null || why == null || Config.SHADOW) x.json(buildJsonObject { put("error", if (Config.SHADOW) "shadow mode does not write" else "item and why required") }, 400)
+                    else { val reopened = runBlocking { ChecklistUpdater.reopen(item, why) }; x.json(buildJsonObject { put("ok", true); put("reopened", reopened) }) }
+                }
                 post && path == "/checklist" -> {                               // record reviews + recompute the STATUS block: {"note": "...", "reviewed": ["U-E..."]}
                     val b = runCatching { JSON.parseToJsonElement(x.requestBody.readBytes().toString(Charsets.UTF_8)).jsonObject }.getOrNull()
                     if (b == null || Config.SHADOW) x.json(buildJsonObject { put("error", if (b == null) "json body required" else "shadow mode does not write") }, 400)

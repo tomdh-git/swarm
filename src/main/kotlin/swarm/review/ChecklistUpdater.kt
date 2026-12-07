@@ -2,6 +2,7 @@ package swarm.review
 
 import swarm.core.Config
 import swarm.core.Log
+import swarm.core.ProjectFiles
 import swarm.core.exec
 import swarm.core.py
 import swarm.providers.cli.CliWorkers
@@ -190,6 +191,18 @@ object ChecklistUpdater {
 
     /** new chunk items from validated plans */
     private suspend fun expand() = Checklist.exclusive { withContext(Dispatchers.IO) { py("tools/native_checklist_gen.py", "--expand") } }
+
+    /** a finished item that turned out not to work: open it again, set its old report aside so it is queued afresh, and tell the next unit why */
+    suspend fun reopen(id: String, why: String): Boolean = locked(id) {
+        val item = ItemId.parse(id)
+        val reason = why.replace('\n', ' ').replace('|', '/').head(300)
+        if (!Checklist.reopen(item, "${LocalDate.now()}: $reason")) return@locked false
+        ProjectFiles.archivePrevOutput(item.unit, UnitReport.file(id))
+        writeHint(id, "This item was ticked before but does not work, so it is open again. The source exists: fix it, do not start over unless it is unusable. What fails: $reason\n", append = false)
+        unreported.remove(id)
+        Log.say("REOPENED", id, reason)
+        true
+    }
 
     /** check one item, right after its unit finished */
     suspend fun one(id: String): TickOutcome {

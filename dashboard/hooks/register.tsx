@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Provider, Snapshot, Thread } from '../types'
 import type { BoardProps, Lane } from './board'
-import { stateWords } from './pulse'
+import { shareRows, stateWords } from './pulse'
 
 const PANE = 'oc'
 const DAEMON = 'http://127.0.0.1:4777'
@@ -36,9 +36,13 @@ const LINE = { success: '#2fbf71', warning: '#e0a526', error: '#ef5350', inactiv
 // phases in which the heart beats; waiting, silent and idle flatline
 const WORKING = new Set(['stream', 'think', 'tool'])
 const MINI_CELLS = 7
-// the widest monitor, and the cells of monitor all units share: one drawing may hold only so much
+// The app drops a drawing past 100,000 characters, and one is sent every frame, so its cost must not grow with the units:
+// at most ROWS_MAX of them get a monitor, sharing MONITOR_BUDGET cells of trace, and the rest are one dot each.
+const ROWS_MAX = 20
 const MONITOR_MAX = 24
-const MONITOR_BUDGET = 250
+const MONITOR_BUDGET = 200
+// dots drawn per colour before they are only counted
+const DOTS_MAX = 60
 // a frame this often; each time the app complains of a flood, half as often
 const FRAME_MS = 66
 let floods = 0
@@ -161,6 +165,21 @@ function colorOf(t: Thread): string {
   return PHASE_COLOR[t.phase] ?? 'inactive'
 }
 
+/** the units that get a row, silent ones first since they need a look, kept in name order; and the others */
+function rowsOf(threads: Thread[], count: number): { drawn: Thread[]; rest: Thread[] } {
+  const picked = new Set([...threads].sort((a, b) => Number(b.phase === 'silent') - Number(a.phase === 'silent')).slice(0, count))
+
+  return { drawn: threads.filter(t => picked.has(t)), rest: threads.filter(t => !picked.has(t)) }
+}
+
+/** the units without a row, as a count of each colour */
+function dots(threads: Thread[]): Lane['more'] {
+  const by = new Map<string, number>()
+  for (const t of threads) by.set(colorOf(t), (by.get(colorOf(t)) ?? 0) + 1)
+
+  return [...by].map(([theme, count]) => ({ theme, count, drawn: Math.min(DOTS_MAX, count) }))
+}
+
 /** the few words beside a provider's name, for when its threads do not say it all */
 function headline(provider: Provider | undefined, count: number): { text: string; color: string } {
   // threads of a provider the daemon does not manage have no provider row
@@ -249,17 +268,19 @@ export const register: Register = on => {
     const valueColumns = laneWidth >= 34 ? VALUE_COLUMNS : 0
     const wordColumns = laneWidth >= 52 ? WORD_COLUMNS : 0
     const taken = NAME_COLUMNS + 1 + (valueColumns ? valueColumns + 1 : 0) + (wordColumns ? wordColumns + 1 : 0)
-    const widest = Math.min(MONITOR_MAX, Math.max(6, Math.floor(MONITOR_BUDGET / Math.max(1, view.threads.length))))
+    const shown = shareRows(busy.map(g => g.threads.length), ROWS_MAX)
+    const widest = Math.min(MONITOR_MAX, Math.floor(MONITOR_BUDGET / Math.max(1, Math.min(ROWS_MAX, view.threads.length))))
     const cells = isMini ? MINI_CELLS : Math.max(6, Math.min(widest, laneWidth - taken))
 
     if (isLive) {
-      const lanes: Lane[] = busy.map(g => ({
+      const lanes: Lane[] = busy.map((g, i) => ({
         title: g.title,
         head: g.head.text,
         headColor: g.head.color,
         total: g.threads.reduce((n, t) => n + t.tokS, 0),
         silent: g.threads.filter(t => t.phase === 'silent').length,
-        rows: g.threads.map(t => {
+        more: dots(rowsOf(g.threads, shown[i]!).rest),
+        rows: rowsOf(g.threads, shown[i]!).drawn.map(t => {
           const state = stateWords(t.phaseLabel)
           const isAlive = WORKING.has(t.phase)
 

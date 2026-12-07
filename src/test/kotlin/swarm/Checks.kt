@@ -1,5 +1,6 @@
 package swarm
 
+import swarm.review.Checklist
 import swarm.core.JSON
 import swarm.core.ProcResult
 import swarm.core.py
@@ -31,6 +32,9 @@ internal fun <T> expect(what: String, actual: T, wanted: T) {
 }
 
 private fun reports() {
+    val done = "- [x] X1.ab.c01 LIFT CHUNK range 0x1..0x2 | DONE 2026-01-01 oc_U-EX1.ab.c01.md gate OK\n- [ ] X1.cd LIFT\n"
+    expect("reopening", Checklist.reopenIn(done, "X1.ab.c01", "why"), "- [ ] X1.ab.c01 LIFT CHUNK range 0x1..0x2 | REOPENED why\n- [ ] X1.cd LIFT\n")
+    expect("nothing to reopen", Checklist.reopenIn(done, "X1.cd", "why"), null)
     expect("a finished report", UnitReport.closes("## NEXT\nDONE\n## LIFTCHECK\nGATE OK 0x1\nCLOSES? YES\n"), Closes(Verdict.YES, true))
     expect("an unfinished report", UnitReport.closes("## NEXT\nstill reading the listing\n").done, false)
     expect("an explicit no", UnitReport.closes("## NEXT\nDONE\nCLOSES? NO the call at 0x10 is unknown\n").verdict, Verdict.NO)

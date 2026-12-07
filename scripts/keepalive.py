@@ -2,6 +2,7 @@
 
 Run detached with pythonw. Stop: create the file keepalive.stop in the state folder (OCD_DIR, default ~/opencode-mcp-bridge).
 Log: keepalive.log there. Does not survive a reboot.
+To run something whenever the checklist counts change, put the command as a JSON list in on-checklist-change.json there.
 """
 import json, os, socket, subprocess, time, urllib.request
 
@@ -87,6 +88,17 @@ def start_dash():
     say("started the dashboard")
 
 
+def on_checklist_change():
+    """Runs the command in on-checklist-change.json (state folder), a JSON list of arguments, if that file exists."""
+    path = os.path.join(STATE, "on-checklist-change.json")
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        r = subprocess.run(json.load(f), capture_output=True, text=True, creationflags=0x08000000, timeout=60)
+    if r.returncode != 0:
+        say("on-checklist-change failed: %s" % r.stderr.strip()[-200:])
+
+
 def stop_daemon():
     kill(procs(r"run-daemon\.sh|build.install.swarm"))
 
@@ -106,6 +118,7 @@ def main():
     say("keepalive up, pid %d" % os.getpid())
     now = time.time()
     port_bad = api_bad = no_units = 0
+    counts = None
     done, done_at, zen_out_at, last_service_restart, last_report = None, now, None, now, 0
     while not os.path.exists(STOP):
         try:
@@ -132,6 +145,9 @@ def main():
                 d = s["checklist"]["done"]
                 if d != done:
                     done, done_at = d, now
+                if (d, s["checklist"]["open"]) != counts:
+                    counts = (d, s["checklist"]["open"])
+                    on_checklist_change()
                 zen = next((p for p in s.get("providers", []) if p["id"] == "zen"), {})
                 zen_out_at = (zen_out_at or now) if zen.get("state") == "out" else None
                 # nothing ticked for 90 min: restart the unit service (at most every 3 h)

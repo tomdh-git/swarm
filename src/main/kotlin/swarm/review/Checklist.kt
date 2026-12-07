@@ -103,6 +103,11 @@ object Checklist {
         val m = Regex("(?md)^- \\[ \\] " + Regex.escape(id) + " (.*)$").find(text) ?: return null
         return text.replaceRange(m.range, "- [x] $id ${m.groupValues[1]} | $note")
     }
+    /** the text with done item `id` open again: its DONE note is replaced by the reason; null when it is not done */
+    fun reopenIn(text: String, id: String, note: String): String? {
+        val m = Regex("(?md)^- \\[x\\] " + Regex.escape(id) + " (.*)$").find(text) ?: return null
+        return text.replaceRange(m.range, "- [ ] $id ${m.groupValues[1].substringBefore(" | DONE")} | REOPENED $note")
+    }
     /** function size in bytes by address */
     fun sizesIn(tsv: String): Map<Long, Long> = buildMap {
         for (l in tsv.split("\n")) { val p = l.split("\t"); if (!l.startsWith("#") && p.size > 3) put(hex(p[0]), hex(p[1])) }
@@ -159,6 +164,12 @@ object Checklist {
         val ticked = tickIn(text(), item.raw, note)
         if (ticked != null) publish(ticked, "tick ${item.raw}", listOf(item.unit))
         ticked != null
+    }
+    /** flip one done item back to open, recompute the STATUS block; false when the item was not done */
+    suspend fun reopen(item: ItemId, note: String): Boolean = writer.withLock {
+        val reopened = reopenIn(text(), item.raw, note)
+        if (reopened != null) publish(reopened, "reopen ${item.raw}", emptyList())
+        reopened != null
     }
     /** run a tool that rewrites the checklist itself, with every other write held back */
     suspend fun <T> exclusive(block: suspend () -> T): T = writer.withLock { block() }

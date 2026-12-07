@@ -93,6 +93,22 @@ export function marks(m: Monitor, color: string): Mark[] {
   return out
 }
 
+/** how many of each group's units get a row of their own when only `max` rows are drawn: one each in turn, so no group is starved */
+export function shareRows(counts: number[], max: number): number[] {
+  const shown = counts.map(() => 0)
+  let left = max
+  for (let turn = 0; left > 0 && counts.some(n => n > turn); turn++) {
+    for (let i = 0; i < counts.length && left > 0; i++) {
+      if (counts[i]! > turn) {
+        shown[i]!++
+        left--
+      }
+    }
+  }
+
+  return shown
+}
+
 /** a state label without the parts that count up, so it stays the same text while the state does */
 export function stateWords(label: string): { words: string; time: string } {
   const time = /(\d+(?:s|m|h))\b/.exec(label)?.[1] ?? ''

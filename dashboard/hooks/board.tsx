@@ -5,7 +5,8 @@ import type { ClientModule } from 'claude-code'
 import { createMonitor, marks, PER_CELL, tick, TICK_MS, type Monitor } from './pulse'
 
 export type Row = { name: string; theme: string; color: string; rate: number; isAlive: boolean; start: number; words: string; value: string }
-export type Lane = { title: string; head: string; headColor: string; total: number; silent: number; rows: Row[] }
+/** `more` are the units without a row of their own, counted by colour */
+export type Lane = { title: string; head: string; headColor: string; total: number; silent: number; rows: Row[]; more: { theme: string; count: number; drawn: number }[] }
 export type BoardProps = {
   lanes: Lane[]
   rest: { title: string; head: string; headColor: string }[]
@@ -20,10 +21,14 @@ export type BoardProps = {
 
 /** the state on show, how many frames it has been, and the one it is rolling over from */
 type Unit = { monitor: Monitor; words: string; theme: string; before: string; beforeTheme: string; age: number }
-type State = { units: Map<string, Unit>; latest: BoardProps; frame: number; last: number }
+type State = { units: Map<string, Unit>; latest: BoardProps; frame: number; last: number; lag: number }
 
 // the most columns a late frame may draw to catch up, as a multiple of a normal frame's
 const CATCH_UP = 2
+
+// frames arriving this late, as a multiple of their interval, are drawn only every second or third time
+const SLOW = 1.4
+const VERY_SLOW = 2.5
 
 // a new state rolls in from below over this many frames, and stays at least HOLD before the next one may
 const ROLL_FRAMES = 7
@@ -48,7 +53,7 @@ const Board: ClientModule<BoardProps, State> = (props, surface) => {
   const { Box, Text } = surface.elements
   let state = surface.state
   if (!state) {
-    const first: State = { units: new Map(), latest: props, frame: 0, last: Date.now() }
+    const first: State = { units: new Map(), latest: props, frame: 0, last: Date.now(), lag: 1 }
     let current = first
     surface.every(props.frameMs, () => {
       current = surface.state ?? current
@@ -56,9 +61,13 @@ const Board: ClientModule<BoardProps, State> = (props, surface) => {
       const now = Date.now()
       const usual = Math.round(current.latest.frameMs / TICK_MS)
       const due = Math.max(usual, Math.min(usual * CATCH_UP, Math.round((now - current.last) / TICK_MS)))
+      // how late the frames have been running, smoothed: on a busy computer fewer are drawn, and the sweep keeps its pace
+      current.lag += ((now - current.last) / current.latest.frameMs - current.lag) * 0.1
       current.last = now
+      const shown = new Set<string>()
       for (const lane of current.latest.lanes) {
         for (const row of lane.rows) {
+          shown.add(row.name)
           const unit = unitOf(current, row)
           for (let i = 0; i < due; i++) tick(unit.monitor, row.rate, row.isAlive)
           unit.age += due / usual
@@ -74,7 +83,10 @@ const Board: ClientModule<BoardProps, State> = (props, surface) => {
           }
         }
       }
-      surface.setState({ ...current, frame: current.frame + 1 })
+      for (const name of current.units.keys()) if (!shown.has(name)) current.units.delete(name)
+      current.frame++
+      const every = current.lag > VERY_SLOW ? 3 : current.lag > SLOW ? 2 : 1
+      if (current.frame % every === 0) surface.setState({ ...current })
     })
     surface.setState(first)
     state = first
@@ -117,6 +129,19 @@ const Board: ClientModule<BoardProps, State> = (props, surface) => {
     )
   }
 
+  const others = (lane: Lane) =>
+    lane.more.length > 0 && (
+      <Text>
+        <Text dimColor>+{lane.more.reduce((n, m) => n + m.count, 0)} more </Text>
+        {lane.more.map(m => (
+          <Text color={m.theme}>
+            {'●'.repeat(m.drawn)}
+            {m.count > m.drawn ? `×${m.count} ` : ''}
+          </Text>
+        ))}
+      </Text>
+    )
+
   const title = (name: string, head: string, headColor: string) => (
     <Text>
       <Text bold>{name}</Text> <Text color={headColor}>{head}</Text>
@@ -132,6 +157,7 @@ const Board: ClientModule<BoardProps, State> = (props, surface) => {
               <Text wrap="truncate-end">{lane.title}</Text>
             </Box>
             {lane.rows.map(trace)}
+            {others(lane)}
           </Box>
         ))}
         {props.rest.map(g => title(g.title, g.head, g.headColor))}
@@ -168,6 +194,7 @@ const Board: ClientModule<BoardProps, State> = (props, surface) => {
                 )}
               </Box>
             ))}
+            {others(lane)}
           </Box>
         ))}
       </Box>

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bpmOf, createMonitor, marks, PER_CELL, stateWords, tick, TICK_MS } from '../hooks/pulse'
+import { bpmOf, createMonitor, marks, PER_CELL, shareRows, stateWords, tick, TICK_MS } from '../hooks/pulse'
 
 const PANE = {
   plugin: 'oc-dashboard',
@@ -182,5 +182,56 @@ test('an unreachable daemon says so', async ($, on) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
   expect(await ui.find({ type: 'Text', text: /Not connected/ })).toBeDefined()
+  await ui.unmount()
+})
+
+const MANY = (count: number) =>
+  JSON.stringify({
+    providers: [
+      { id: 'kilo', label: 'Kilo', state: 'ok' },
+      { id: 'zen', label: 'Zen', state: 'ok' },
+      { id: 'nvidia', label: 'NVIDIA', state: 'ok' },
+    ],
+    units: Array.from({ length: count }, (_, i) => ({
+      name: `U-EX4.${1000 + i}`,
+      provider: ['kilo', 'zen', 'nvidia'][i % 3],
+      running: true,
+      phase: i % 17 === 5 ? 'silent' : 'stream',
+      phaseLabel: i % 17 === 5 ? 'silent 15m' : 'streaming',
+      tokS: 20 + (i % 50),
+    })),
+  })
+
+for (const count of [30, 200]) {
+  test(`${count} units draw within the app's bounds, none left out of the count`, async ($, on) => {
+    on('command.register', () => ({ value: { command: 'oc' } }))
+    on('ui.open', () => ({ value: { isPlaced: true } }))
+    on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: MANY(count) } }))
+
+    await $.command.run(OPEN)
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 190 }, surface: 'desktop' })
+    await ui.advance(66 * 90)
+    const boxes = await ui.findAll({ type: 'Box', in: 'board' } as any)
+    const texts = await ui.findAll({ type: 'Text', in: 'board' } as any)
+    const size = JSON.stringify([...boxes, ...texts].map(e => e.props)).length
+    console.log(`${count} units: ${boxes.length} boxes, ${texts.length} texts, ${size} characters of props`)
+    // the app unmounts a drawing past 100000 characters; stay well under, since a frame is sent 15 times a second
+    expect(size).toBeLessThan(60_000)
+    await ui.unmount()
+  })
+}
+
+test('rows are shared out in turn, and units without one are still counted', async ($, on) => {
+  on('command.register', () => ({ value: { command: 'oc' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: MANY(200) } }))
+  expect(shareRows([50, 3, 1], 10)).toEqual([6, 3, 1])
+  expect(shareRows([2, 1], 20)).toEqual([2, 1])
+
+  await $.command.run(OPEN)
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 190 }, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /\+60 more/, in: 'board' } as any)).toBeDefined()
+  // the silent units are among those with a row
+  expect(await ui.find({ type: 'Text', text: /X4\.1005/, in: 'board' } as any)).toBeDefined()
   await ui.unmount()
 })

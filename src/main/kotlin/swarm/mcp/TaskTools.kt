@@ -4,6 +4,7 @@ import kotlinx.serialization.json.*
 import swarm.core.Config
 import swarm.core.JSON
 import swarm.core.str
+import swarm.core.sub
 import java.io.File
 import java.util.UUID
 
@@ -30,6 +31,16 @@ class TaskList(private val file: File) {
 
 private val delegated by lazy { TaskList(File(System.getenv("OCMCP_TASKS_REGISTRY") ?: File(Config.DIR, "mcp-tasks.json").path)) }
 
+/** true only when the session ran on the Kilo provider and its error was a quota or rate limit */
+private suspend fun isKiloQuotaFailure(sessionId: String): Boolean {
+    val providerID = session(sessionId).sub("model")?.str("providerID")
+    if (providerID != "kilo") return false
+    return messages(sessionId, 20, "desc").mapNotNull { it as? JsonObject }.any { m ->
+        val type = (m["error"] as? JsonObject)?.str("type")
+        type == "provider.quota" || type == "provider.rate-limit"
+    }
+}
+
 fun taskTools(): List<Tool> = listOf(
     tool("oc_delegate_task", "Delegate a task: create a session with the given agent and model and send it the instructions.",
         text("directory", "Working directory"), text("instructions", "Task instructions"),
@@ -52,8 +63,11 @@ fun taskTools(): List<Tool> = listOf(
         if (outcome == "failed") {
             blocked = "Session failed"
             if (task["rotated"] == null) {
-                blocked = runCatching { rotateKiloAccount() }.fold(
-                    { "Session failed (assumed a rate limit) and the Kilo account was rotated. Delegate the task again." },
+                // only a Kilo quota/rate-limit failure justifies rotating the Kilo key; anything else is reported as-is
+                blocked = if (!isKiloQuotaFailure(sessionId)) {
+                    "Session failed (not a Kilo quota error, no Kilo key rotated). See lastEvents."
+                } else runCatching { rotateKiloAccount() }.fold(
+                    { "Session failed on a Kilo quota limit; the Kilo account was rotated. Delegate the task again." },
                     { "Session failed; rotating the account failed: ${Secrets.redact(it.message ?: "")}" })
                 delegated.update(id, mapOf("rotated" to JsonPrimitive(true)))
             }

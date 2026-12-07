@@ -19,6 +19,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicLong
 
 /** A failed opencode call. status 404 = the thing does not exist (a gone session is a normal answer, not a failure). */
 class OcError(val status: Int, val tag: String?, message: String) : Exception(message) { val notFound get() = status == 404 }
@@ -30,6 +31,7 @@ object OpenCode {
     private val regFile = File(Config.HOME, ".local/state/opencode/service.json")
     @Volatile private var base = ""
     @Volatile private var auth = ""
+    private const val EVENT_SILENCE_MS = 60_000L
 
     private fun loadRegistration() {
         val o = JSON.parseToJsonElement(regFile.readText()).jsonObject
@@ -116,11 +118,21 @@ object OpenCode {
                     val res = http.send(req, HttpResponse.BodyHandlers.ofLines())
                     if (res.statusCode() == 401) loadRegistration()
                     res.body().use { lines ->
-                        for (l in lines.iterator()) {
-                            if (!l.startsWith("data:")) continue
-                            val o = runCatching { JSON.parseToJsonElement(l.substring(5).trim()).jsonObject }.getOrNull() ?: continue
-                            ch.trySend(OcEvent.parse(o))
+                        // the connection can die without ever closing; the server sends a heartbeat every ~10 s, so silence means dead
+                        val heard = AtomicLong(System.currentTimeMillis())
+                        val watch = launch {
+                            while (System.currentTimeMillis() - heard.get() < EVENT_SILENCE_MS) delay(5000)
+                            Log.say("opencode event stream silent for ${EVENT_SILENCE_MS / 1000} s: reconnecting")
+                            lines.close()                                   // wakes the blocked read below
                         }
+                        try {
+                            for (l in lines.iterator()) {
+                                heard.set(System.currentTimeMillis())
+                                if (!l.startsWith("data:")) continue
+                                val o = runCatching { JSON.parseToJsonElement(l.substring(5).trim()).jsonObject }.getOrNull() ?: continue
+                                ch.trySend(OcEvent.parse(o))
+                            }
+                        } finally { watch.cancel() }
                     }
                 } catch (e: Exception) {
                     if (e !is CancellationException) { Log.log("event stream error", e.toString().take(140)); if (e is java.io.IOException) runCatching { loadRegistration() } }

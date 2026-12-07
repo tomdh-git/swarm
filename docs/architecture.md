@@ -48,6 +48,8 @@ Only the daemon ticks the checklist. A finished worker's item is checked at once
 
 A check that crashes or times out is never counted as a failure.
 
+A ticked item that later turns out not to work is opened again with `POST /reopen` (`{"item": "...", "why": "..."}`): its old report is set aside, the reason becomes the next worker's hint, and it is queued again.
+
 ## The target project
 
 The daemon expects these in `OCD_REPO`:
