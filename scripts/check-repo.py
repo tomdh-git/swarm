@@ -42,7 +42,7 @@ for f in files:
 
 declared = set()
 for f in files:
-    if f.startswith("src/main/kotlin/swarm/mcp/"):
+    if f.startswith("src/main/kotlin/swarm/controller/mcp/"):
         declared.update(re.findall(r'tool\("((?:oc|kilo)_[a-z_]+)"', text(f)))
 documented = set(re.findall(r"`((?:oc|kilo)_[a-z_]+)`", text("docs/mcp-tools.md")))
 if not declared:

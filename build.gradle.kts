@@ -4,12 +4,24 @@ plugins {
     application
 }
 
-repositories { mavenCentral() }
+allprojects {
+    repositories { mavenCentral() }
+}
+
+subprojects {
+    apply(plugin = "org.jetbrains.kotlin.jvm")
+    configure<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension> { jvmToolchain(17) }
+}
 
 dependencies {
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("org.xerial:sqlite-jdbc:3.46.1.3")
+    implementation(project(":toolkit-json"))
+    implementation(project(":toolkit-text"))
+    implementation(project(":toolkit-files"))
+    implementation(project(":toolkit-process"))
+    implementation(project(":toolkit-events"))
+    implementation(project(":toolkit-sqlite"))
+    implementation(project(":toolkit-http"))
+    implementation(project(":toolkit-mcp"))
     implementation("org.slf4j:slf4j-nop:2.0.16")
 }
 

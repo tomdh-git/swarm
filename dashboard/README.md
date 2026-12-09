@@ -6,7 +6,7 @@ It reads `http://127.0.0.1:4777/status`. To load it in any session: `claude --pl
 
 ## How it draws
 
-- `hooks/register.tsx` polls the daemon and lays out the pane; in a terminal it draws a plain bar meter.
+- `hooks/register.tsx` polls the daemon and lays out the pane; there is one layout and no stand-in for it: other surfaces only say that the monitor draws in the desktop app.
 - `hooks/board.tsx` draws the desktop pane in ONE module on one clock. One module per unit was shut down by the app for sending too many updates.
 - However many units run, at most 20 get a monitor (silent ones first); the others are one colored dot each, so the drawing stays the same size.
 - On a busy computer, late frames are drawn less often while the sweep keeps its pace.

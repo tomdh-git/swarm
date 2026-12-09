@@ -16,15 +16,64 @@ One program, two commands: `swarm daemon` and `swarm mcp`. They share the OpenCo
 
 ## Code
 
-| Folder in `src/main/kotlin/swarm/` | What is in it |
-|---|---|
-| `daemon/` | startup, the HTTP API on `127.0.0.1:4777`, the SQLite database |
-| `workers/` | which item comes next, and the life of each worker |
-| `providers/` | who does the work: `opencode/` models and `cli/` tools, keys and limits |
-| `review/` | what counts as done: the checklist, the check, the ticking |
-| `mcp/` | the tools Claude calls |
-| `opencode/` | the client for the OpenCode service |
-| `core/` | settings, logging, running processes |
+Folders answer two questions: **which layer** (the folder under `swarm/`) and **about what** (the folder under that).
+
+| Layer in `src/main/kotlin/swarm/` | Its job | Files are named |
+|---|---|---|
+| `app/` | builds every object and passes it to the ones that use it | `...Application` |
+| `controller/` | takes a request (HTTP, MCP, a dropped file) and asks the layer below | `...Controller`, `...Tools`, `...View` |
+| `manager/` | one entry point per subject; one line per operation | `...Manager` |
+| `service/` | the decisions | `...Service`, `...Provider`, `...Limit` |
+| `repository/` | what is stored: database tables and files | `...Repository` |
+| `client/` | talking to other programs | `...Client` |
+| `model/` | the data, with no side effects | the noun itself: `Worker`, `Session` |
+| `support/` | settings, logging, running the project's tools | |
+
+A layer uses the ones below it, never the ones above. The subject folders repeat across layers: `worker`, `job`, `review`, `provider`, `session`, `task`.
+
+`app/DaemonApplication.kt` is the map of the whole daemon: read its constructor calls to see who uses whom.
+
+## Libraries
+
+Everything that has nothing to do with agents is in [libraries/](../libraries/README.md): each folder builds its own jar.
+
+## Templates
+
+The shapes you repeat are written once.
+
+A table:
+
+```kotlin
+object TaskRepository : TableRepository<TaskRow>(database = SwarmDatabase, table = "tasks", columns = "id,name") {
+    override fun read(row: ResultSet) = TaskRow(row.getString(1), row.getString(2))
+    fun findRunning() = select("WHERE state='running'")
+}
+```
+
+An endpoint:
+
+```kotlin
+class StatusHttpController(private val status: StatusService) : HttpController {
+    override fun Routes.routes() {
+        get("/status") { json(status.snapshot()) }
+    }
+}
+```
+
+A tool for Claude:
+
+```kotlin
+tool("oc_switch_agent", "Switch the agent of a session.") {
+    val session = text("sessionID", "Session ID")
+    val agent = text("agent", "Agent name")
+    handle {
+        SessionCommandService.switchAgent(session(), agent())
+        success("sessionID" to session())
+    }
+}
+```
+
+A provider: see [Providers](providers.md).
 
 ## The life of a worker
 
@@ -34,17 +83,19 @@ A worker is one OpenCode session on one checklist item. It writes a progress fil
 - **Stalled** means no output and no progress for `STALL_S` seconds. It is interrupted and told to continue.
 - **Replaced** with a fresh session when its context grows too large, it stops making progress, keeps failing, or stalls three times.
 - **Retired** after too many replacements. The item goes back into the queue.
+- **Given up** after `MAX_JOB_MIN` minutes of work (time with the daemon off or the provider paused does not count) or `MAX_EQUIV_FAILS` failed behaviour checks, even while it is busy. The item is parked in `docs/progress/needs_hint.txt` until it gets a newer hint.
 
 ## When an item is done
 
 Only the daemon ticks the checklist. A finished worker's item is checked at once, and every finished report is checked again every ten minutes.
 
-| File in `review/` | Job |
+| File | Job |
 |---|---|
-| `Checklist.kt` | the only writer of the checklist file |
-| `Gate.kt` | runs the target project's check, and remembers the results |
-| `ReportJudge.kt` | what to do when a worker finishes: tick, send a hint, or record what blocks it |
-| `ChecklistUpdater.kt` | which finished reports get ticked |
+| `repository/checklist/ChecklistRepository.kt` | the only writer of the checklist file |
+| `client/gate/GateClient.kt` | runs the target project's check |
+| `service/review/ReportJudgementService.kt` | what to do when a worker finishes: tick, send a hint, or record what blocks it |
+| `service/review/TickService.kt` | ticks one finished report, and reopens broken items |
+| `service/review/ReviewPassService.kt` | goes over every finished report |
 
 A check that crashes or times out is never counted as a failure.
 

@@ -22,6 +22,8 @@ Nothing the program writes at run time lives in this repository.
 | `MIN_GAP_S` | least seconds between two messages to a worker | 20 |
 | `CTX_MAX` | tokens before a session is replaced | 150000 |
 | `MAX_ROT` | replacements in six hours before an item is retired | 3 |
+| `MAX_JOB_MIN` | minutes one run of an item may take (0 = no limit) | 60 |
+| `MAX_EQUIV_FAILS` | failed behaviour checks one run may collect (0 = no limit) | 20 |
 | `AUTO_TICK` | `0` to stop ticking finished items at once | on |
 | `TICK_EVERY_S` | seconds between full passes (0 = never) | 600 |
 | `GATE_PAR` | checks running at once | 2 |

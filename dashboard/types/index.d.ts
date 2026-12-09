@@ -31,16 +31,10 @@ export type Snapshot = {
   threads: Thread[]
 }
 
-/** Antigravity's weekly quota, as `agy -p /usage` reports it */
-export type Quota = {
-  usedPct: number
-}
-
 declare module 'claude-code' {
   interface PluginState {
     'oc-dashboard': {
       snapshot: Shaped<Snapshot | null>
-      quota: Shaped<Quota | null>
     }
   }
 }

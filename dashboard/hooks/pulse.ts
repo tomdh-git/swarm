@@ -4,7 +4,7 @@
 /** the time one column of trace stands for; a frame draws as many as it spans */
 export const TICK_MS = 33
 /** columns of trace in one character cell */
-export const PER_CELL = 3
+export const PER_CELL = 2
 
 // one heartbeat, a column each: P wave, the sharp QRS spike, T wave (1 is full height up)
 const BEAT = [0.15, 0.22, 0.12, 0, -0.18, 1, -0.7, -0.12, 0, 0.12, 0.28, 0.32, 0.18, 0]

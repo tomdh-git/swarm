@@ -1,9 +1,9 @@
 package swarm
 
-import kotlinx.coroutines.runBlocking
-import swarm.daemon.daemon
-import swarm.mcp.serveMcp
 import kotlin.system.exitProcess
+import kotlinx.coroutines.runBlocking
+import swarm.app.DaemonApplication
+import swarm.app.serveMcp
 
 private const val USAGE = """usage: swarm <command>
   daemon   keep the workers running (HTTP status on 127.0.0.1:4777)
@@ -11,7 +11,7 @@ private const val USAGE = """usage: swarm <command>
 
 fun main(args: Array<String>) {
     when (args.firstOrNull()) {
-        "daemon" -> runBlocking { daemon() }
+        "daemon" -> runBlocking { DaemonApplication().run() }
         "mcp" -> serveMcp()
         else -> { System.err.println(USAGE); exitProcess(2) }
     }

@@ -40,8 +40,9 @@ Anything OpenCode can talk to needs no code: add an entry to `opencode` and rest
 - `adaptive`: one worker fewer after a limit, one more every three quiet minutes.
 - `rotate-keys`: switch to the next key OpenCode holds for this provider; stop when none is left.
 - `kilo-keys`: test the managed Kilo keys with a real request and use one that answers.
+- `requesty-keys`: like `kilo-keys` but for Requesty: probes keys against `router.requesty.ai`, tracks a 24-hour rolling budget (200 req/key/day), switches proactively before the daily limit, and adjusts the number of units to what the keys can feed.
 
-`kilo` and `zen` are built in. An entry with the same id changes only the fields it names. `kilo` is the default provider: it is filled first and takes over when another one runs out. `MAXRUN` sets its size.
+`kilo`, `requesty` and `zen` are built in. An entry with the same id changes only the fields it names. `kilo` is the default provider: it is filled first and takes over when another one runs out. `MAXRUN` sets its size. `requesty` starts with max 0; set `"max"` in providers.json to enable it.
 
 ## Command-line tools
 
@@ -50,6 +51,7 @@ Anything OpenCode can talk to needs no code: add an entry to `opencode` and rest
 | Field | Meaning |
 |---|---|
 | `enabled`, `start`, `max` | whether and how many |
+| `signIn` | Antigravity only: `true` while you are ready to sign in. Otherwise no browser page is opened. `POST /provider {"id":"agy","signIn":true}` |
 | `effort`, `retryEffort` | reasoning effort, and the one used from the third try |
 | `model` | fixed model; empty picks one |
 | `timeoutMin` | longest single run |
@@ -62,7 +64,27 @@ Check the terms of a service before pointing `rotate` at several accounts: using
 
 ## Adding a command-line tool
 
-1. Write a class in `src/main/kotlin/swarm/providers/cli/` that extends `CliProvider`. It says where the program is, how to start one turn, and how to read its output. [Codex.kt](../src/main/kotlin/swarm/providers/cli/Codex.kt) is the shorter example.
-2. Add it to the list `clis` in [CliWorkers.kt](../src/main/kotlin/swarm/providers/cli/CliWorkers.kt).
+Make a folder in `src/main/kotlin/swarm/service/provider/commandline/` with a class that extends [CommandLineProvider](../src/main/kotlin/swarm/service/provider/commandline/CommandLineProvider.kt), then add it to the list `tools` in [CommandLineWorkerService](../src/main/kotlin/swarm/service/provider/commandline/CommandLineWorkerService.kt). Nothing else needs to change.
 
-Nothing else needs to change.
+```kotlin
+object ExampleProvider : CommandLineProvider("example", "Example", "Example (CLI)") {
+    override val defaults = jsonOf("enabled" to false, "max" to 1)
+
+    override fun binary(): File? = File("C:/tools/example.exe").takeIf { it.isFile }
+
+    /** the command for one turn, and the text for stdin */
+    override fun command(binary: File, worker: CommandLineWorker, settings: CommandLineSettings, message: String) =
+        listOf(binary.path, "run", "--json") to message
+
+    /** one line of its JSON output */
+    override fun readLine(line: JsonObject, worker: CommandLineWorker, turn: CommandLineTurn) {
+        if (line.str("type") == "done") turn.ok = true
+    }
+}
+```
+
+Turns, retries, time limits, rate limits, the number of workers and the status line are all handled for you. [CodexProvider](../src/main/kotlin/swarm/service/provider/commandline/codex/CodexProvider.kt) is a real example.
+
+## Adding a rate-limit behaviour
+
+Write a class that implements [Limit](../src/main/kotlin/swarm/service/provider/limit/Limit.kt) and give it a name in [LimitKind](../src/main/kotlin/swarm/service/provider/limit/LimitKind.kt). Any provider can then ask for it with `"limits"`.

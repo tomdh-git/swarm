@@ -55,7 +55,8 @@ swarm holds no work of its own. It works on another folder, the **target project
 ## Layout
 
 ```
-src/main/kotlin/swarm/   the program (daemon and MCP server)
+src/main/kotlin/swarm/   the program (daemon and MCP server), in layers
+libraries/               general-purpose jars the program is built on
 src/test/kotlin/swarm/   checks
 dashboard/               the Workers pane, a Claude Code mod
 scripts/                 keep it running, check the repository

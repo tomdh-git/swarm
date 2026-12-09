@@ -38,6 +38,8 @@ const OPEN = {
 
 test('on desktop each unit has a monitor that beats only while the unit works, with its rate beside it', async ($, on) => {
   on('command.register', () => ({ value: { command: 'oc' } }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: STATUS } }))
 
@@ -59,14 +61,16 @@ test('on desktop each unit has a monitor that beats only while the unit works, w
   await ui.unmount()
 })
 
-test('the terminal keeps the block meter', async ($, on) => {
+test('there is no second layout: other surfaces only say where the monitor draws', async ($, on) => {
   on('command.register', () => ({ value: { command: 'oc' } }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: STATUS } }))
 
   await $.command.run(OPEN)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /64 t\/s/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /draws in the desktop app/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -102,6 +106,8 @@ test('a state label stays the same text while its seconds count', async () => {
 
 test('a long state label glides, a short one stands still', async ($, on) => {
   on('command.register', () => ({ value: { command: 'oc' } }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('clock.every', () => ({ value: undefined }))
   on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '' } }))
@@ -124,6 +130,8 @@ test('a long state label glides, a short one stands still', async ($, on) => {
 
 test('a new state rolls in from below while the old one leaves upward', async ($, on) => {
   on('command.register', () => ({ value: { command: 'oc' } }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('clock.every', () => ({ value: undefined }))
   on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '' } }))
@@ -153,18 +161,13 @@ test('a new state rolls in from below while the old one leaves upward', async ($
   await ui.unmount()
 })
 
-test('Antigravity shows the used share of its weekly quota', async ($, on) => {
-  const usage = JSON.stringify({
-    command: { name: 'usage', data: { groups: [{ buckets: [{ id: 'gemini-weekly', remaining_fraction: 0.72 }] }] } },
-  })
-  const status = JSON.stringify({ providers: [{ id: 'agy', label: 'Antigravity', state: 'ok' }], units: [] })
+test('a provider shows the used share the daemon reports', async ($, on) => {
+  const status = JSON.stringify({ providers: [{ id: 'agy', label: 'Antigravity', state: 'ok', usedPct: 28 }], units: [] })
   on('command.register', () => ({ value: { command: 'oc' } }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: status } }))
-  on('env.get', () => ({ value: 'C:\\local' }))
-  on('process.run', () => ({
-    value: { exitCode: 0, stdout: usage, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
-  }))
 
   await $.command.run(OPEN)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -175,6 +178,8 @@ test('Antigravity shows the used share of its weekly quota', async ($, on) => {
 
 test('an unreachable daemon says so', async ($, on) => {
   on('command.register', () => ({ value: { command: 'oc' } }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('http.fetch', () => ({ value: { status: 500, ok: false, headers: {}, text: '' } }))
 
@@ -205,6 +210,8 @@ const MANY = (count: number) =>
 for (const count of [30, 200]) {
   test(`${count} units draw within the app's bounds, none left out of the count`, async ($, on) => {
     on('command.register', () => ({ value: { command: 'oc' } }))
+    on('store.get', () => ({ value: undefined }))
+    on('store.set', () => ({ value: undefined }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: MANY(count) } }))
 
@@ -223,6 +230,8 @@ for (const count of [30, 200]) {
 
 test('rows are shared out in turn, and units without one are still counted', async ($, on) => {
   on('command.register', () => ({ value: { command: 'oc' } }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: MANY(200) } }))
   expect(shareRows([50, 3, 1], 10)).toEqual([6, 3, 1])
@@ -248,6 +257,8 @@ test('a short pane gives up rows, longest lanes first, until it fits', async () 
 for (const bodyRows of [8, 2]) {
   test(`a pane ${bodyRows} rows high still counts every unit`, async ($, on) => {
     on('command.register', () => ({ value: { command: 'oc' } }))
+    on('store.get', () => ({ value: undefined }))
+    on('store.set', () => ({ value: undefined }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: MANY(30) } }))
 
@@ -258,3 +269,28 @@ for (const bodyRows of [8, 2]) {
     await ui.unmount()
   })
 }
+
+test('a pane left as a widget is asked for as a widget the next time it opens', async ($, on) => {
+  let saved: unknown
+  const asked: (string | undefined)[] = []
+  on('command.register', () => ({ value: { command: 'oc' } }))
+  on('ui.open', (_$, e) => {
+    asked.push(e.placement)
+    return { value: { isPlaced: true } }
+  })
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: STATUS } }))
+  on('store.get', () => ({ value: saved }))
+  on('store.set', (_$, e) => {
+    saved = e.value
+    return { value: undefined }
+  })
+
+  await $.command.run(OPEN)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, placement: 'widget' } })
+  await $.command.run(OPEN)
+  await $.command.run(OPEN)
+  expect(saved).toBe('widget')
+  expect(asked[0]).toBeUndefined()
+  expect(asked.at(-1)).toBe('widget')
+  await ui.unmount()
+})

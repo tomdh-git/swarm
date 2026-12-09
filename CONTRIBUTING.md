@@ -28,12 +28,22 @@ GitHub Actions runs all of these on Windows and Linux.
 
 | To change | Look in |
 |---|---|
-| a tool Claude calls | `mcp/*Tools.kt`, then add it to `docs/mcp-tools.md` |
+| a tool Claude calls | `controller/mcp/tool/`, then add it to `docs/mcp-tools.md` |
+| an HTTP endpoint | `controller/http/` |
 | a model provider | `providers.json` ([Providers](docs/providers.md)) |
-| how rate limits are handled | `providers/opencode/` |
-| a command-line tool | `providers/cli/` |
-| stalls, restarts, replacement | `workers/WorkerRunner.kt` |
-| what counts as done | `review/` |
+| how rate limits are handled | `service/provider/limit/` |
+| a command-line tool | `service/provider/commandline/` |
+| stalls, restarts, replacement | `service/worker/` |
+| what counts as done | `service/review/` |
+| a database table | `repository/` |
+| something with nothing to do with agents | `libraries/` |
+
+## Code style
+
+- One main type per file, and the file has its name. The ending says the layer ([Architecture](docs/architecture.md#code)).
+- No abbreviations: `retryCount`, not `rtN`.
+- Short functions whose names say what they do. A long `if` chain is a `when`.
+- A shape that repeats becomes a template.
 
 ## Checks
 
